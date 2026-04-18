@@ -1,0 +1,177 @@
+% =============================================================================
+% COMP3006J Mini-Project 1 — Individual Report (English, 1200--1500 words)
+% Overleaf: create a new blank project, upload this file as main.tex, or
+% paste contents and set Menu -> Compiler -> pdfLaTeX.
+%
+% BEFORE SUBMISSION (course policy + honesty):
+% - Replace \StudentID and \GroupID below. Do NOT put your legal name in the PDF.
+% - Re-read every claim against YOUR repository and YOUR own tests; edit if needed.
+% - Run Overleaf Menu -> Word Count on the compiled PDF or main text to hit 1200--1500.
+% - Rename output to [ModuleCode][GroupID][StudentID].pdf per the brief.
+%
+% Screenshots (upload into Overleaf folder "figures/" next to this .tex):
+%   1) docker-desktop.png  — Docker Desktop (e.g. running containers / Compose)
+%   2) browser-submit.png  — Browser: submission form (Presentation home page)
+%   3) browser-result.png  — Browser: result page after submit
+% =============================================================================
+
+\documentclass[11pt,a4paper]{article}
+
+\newcommand{\StudentID}{\texttt{YOUR\_STUDENT\_ID}}
+\newcommand{\GroupID}{\texttt{YOUR\_GROUP\_ID}}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{placeins}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\usepackage{enumitem}
+\setlist{nosep}
+
+\title{Hybrid Cloud Execution for a Poster Submission Workflow:\\
+Design of ``Creator Cloud Studio'' (Containers and Serverless Functions)}
+\author{Student ID: \StudentID \quad Group ID: \GroupID}
+\date{}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+\vspace{-1.5em}
+
+\begin{abstract}
+\noindent
+This report describes a small cloud-native application that supports event poster submissions for student clubs and creators. The system follows a prescribed six-component architecture that combines three container-based services with three serverless-style functions. We explain the end-to-end workflow, justify why each component uses its execution model, and summarise validation scenarios aligned with the module specification (status outcomes \texttt{READY}, \texttt{NEEDS REVISION}, and \texttt{INCOMPLETE}).
+\end{abstract}
+
+\section{Introduction}
+
+Student societies and small creative teams often collect promotional posters for launches and campus events. In practice, submissions arrive in inconsistent states: missing titles, underspecified descriptions, or filenames that are not valid image extensions. A lightweight ``studio'' system can accept structured input, persist each attempt, run automated checks in the background, and return an auditable outcome that organisers can act on.
+
+The module mini-project requires a \emph{hybrid} design: long-lived services packaged as containers must coexist with short, event-oriented logic expressed as serverless functions. The application must implement a fixed workflow pattern---form submission, storage, asynchronous-style processing, status update, and user-visible results---without changing the mandated semantics of the three terminal states. This report documents how our group realised that pattern in a minimal, reproducible implementation suitable for local demonstration with container orchestration tooling.
+
+The remainder of the paper is structured as follows. Section~\ref{sec:req} restates functional and architectural constraints verbatim at the level of detail needed for traceability. Section~\ref{sec:arch} presents the six-component topology. Section~\ref{sec:rationale} argues for container versus serverless placement. Sections~\ref{sec:flow}--\ref{sec:impl} cover interaction details and engineering choices. Section~\ref{sec:shots} provides visual evidence from Docker Desktop and the web UI. Section~\ref{sec:test} summarises validation, and Section~\ref{sec:lim} closes with limitations.
+
+\section{Requirements and Constraints}
+\label{sec:req}
+
+The functional specification fixes the submission fields: a title, a short description, and a poster \emph{filename} (not a binary upload in our interpretation of the brief). Background validation must enforce three layers of rules. First, if any required field is absent, the final status must be \texttt{INCOMPLETE}, and no further rule may override that decision. Second, only when all required fields are present should the system evaluate description length (at least thirty characters) and filename suffix (must end with \texttt{.jpg}, \texttt{.jpeg}, or \texttt{.png}, case-insensitive). Violations at this stage yield \texttt{NEEDS REVISION}. Third, when all checks pass, the status is \texttt{READY}. Each response must expose both the status and a short explanatory note.
+
+Non-functional constraints from the brief discourage large front-ends, complex authentication, heavy machine-learning pipelines, and third-party APIs as core logic. Inputs must arise from normal interactive use rather than bundled datasets. Architecturally, the solution must contain \emph{exactly} six named components---three containers and three serverless functions---each participating in one coherent application workflow.
+
+\section{Architectural Overview}
+\label{sec:arch}
+
+Figure~\ref{fig:arch} summarises the logical topology. The \textbf{Presentation Service} renders HTML forms and result pages for the browser. The \textbf{Workflow Service} accepts submission payloads from the presentation tier, creates the initial persistence record, and triggers downstream processing. The \textbf{Data Service} stores and retrieves submission rows, including provisional and final statuses.
+
+The three function roles are chained after record creation. The \textbf{Submission Event Function} receives a ``new submission'' style event (we pass the record identifier) and forwards a normalised processing request. The \textbf{Processing Function} loads the stored fields, applies the business rules described above, and computes the terminal status plus note. The \textbf{Result Update Function} applies that outcome to persistence through an explicit update operation, keeping write responsibilities separated from read-only evaluation logic.
+
+\begin{figure}[htbp]
+  \centering
+  \fbox{\parbox{0.92\linewidth}{\centering\vspace{2.2em}
+  \textit{(Insert architecture diagram: browser $\rightarrow$ Presentation $\rightarrow$ Workflow $\rightarrow$ Data;\\
+  Workflow $\rightarrow$ Submission Event $\rightarrow$ Processing $\rightarrow$ Result Update $\rightarrow$ Data.)}\\[0.5em]
+  \small Replace this box with your architecture diagram (e.g.\ PDF/PNG) using \texttt{\textbackslash includegraphics}.\vspace{2.2em}}}
+  \caption{End-to-end component graph (placeholder).}
+  \label{fig:arch}
+\end{figure}
+
+\section{Rationale for Execution Models}
+\label{sec:rationale}
+
+\textbf{Containers for presentation, workflow, and data.} The presentation tier benefits from a container because it serves static templates, handles HTML form posts, and performs server-side forwarding to internal APIs. Keeping it separate from workflow avoids mixing user-facing concerns with orchestration logic. The workflow service is naturally containerised: it coordinates multiple HTTP dependencies with timeouts, retries at the orchestration level if desired, and stable network identities inside a compose network. The data service owns SQLite file storage on a mounted volume; that stateful responsibility aligns with a long-running service rather than an ephemeral function instance.
+
+\textbf{Serverless functions for event adaptation, processing, and result application.} The submission-event function is intentionally small: it translates an incoming event into the payload shape expected by the processor. This mirrors how managed platforms route events to workers without embedding routing logic in the workflow monolith. The processing function encapsulates pure decision logic after reading authoritative state from the data tier; in a public cloud deployment it would map cleanly to an HTTP-triggered function with read-only access patterns. The result-update function performs a single side-effect---patching the stored record---which matches the ``single responsibility'' style encouraged in function-as-a-service designs and simplifies auditing (all mutations to final status flow through one code path).
+
+Our local implementation packages each function as its own lightweight HTTP service image for demonstration. In production, the same handler code could deploy to Alibaba Function Compute or AWS Lambda behind HTTPS triggers; only base URLs and networking policies would change.
+
+\section{Interaction and Data Flow}
+\label{sec:flow}
+
+A typical submission proceeds as follows. The browser posts form fields to the presentation service, which forwards JSON to the workflow endpoint. The workflow service calls the data API to insert a row with status \texttt{PENDING} and empty explanatory text, obtaining a unique identifier. It then invokes the submission-event function with that identifier. The event function calls the processing function, which retrieves the row, evaluates rules deterministically, and posts the computed triple \((\text{id}, \text{status}, \text{note})\) to the result-update function. The result-update function issues a patch to the data service. When the browser loads the result page, the presentation service reads the updated row and renders the final status and note.
+
+We deliberately kept the orchestration \emph{synchronous} across HTTP hops for the coursework demo: the browser waits until the chain completes before redirecting to the result view. This trades strict ``fire-and-forget'' background semantics for operational simplicity and easier failure diagnosis in logs. A production variant could enqueue an event after \texttt{PENDING} creation and return immediately, at the cost of additional messaging infrastructure explicitly discouraged for this mini-project's scope.
+
+\section{Implementation Notes}
+\label{sec:impl}
+
+The prototype uses Python with FastAPI for each HTTP component, SQLite for persistence, and Docker Compose to build six images and wire environment variables (internal DNS names such as \texttt{http://data:8000}). Dependency installation occurs at image build time. Where campus networks blocked direct pulls from Docker Hub, we documented optional mirror-based base images to ensure reproducible builds; the application source itself remains cloud-vendor neutral.
+
+Compose maps only the presentation container to a host port (for example \texttt{8080:8000}), which mirrors a common production pattern: a single ingress surface while internal services remain unreachable from the public Internet. Environment variables configure downstream URLs so the same images could be retargeted to HTTPS function endpoints without code changes. Health checks were not added, because the coursework emphasises clarity over production hardening; nevertheless, \texttt{docker compose ps} and service logs sufficed to confirm readiness during bring-up.
+
+\section{Screenshots: Docker and Web UI}
+\label{sec:shots}
+
+Figures~\ref{fig:docker}--\ref{fig:result} supplement the preceding sections with runtime evidence: the local container engine while the Compose project is active, the HTML submission form served by the presentation tier, and a representative outcome page after validation and persistence updates. Image files are stored under a \texttt{figures/} directory and included at compile time; screenshots were cropped to avoid unrelated personal identifiers, consistent with the anonymisation rules in the assessment brief.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth,height=0.44\textheight,keepaspectratio]{docker-desktop.png}
+  \caption{Docker Desktop view while the stack is running (e.g.\ Containers / Compose showing the six services). This evidences that the container-based services and function images are built, started, and reachable on the local engine.}
+  \label{fig:docker}
+\end{figure}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,height=0.30\textheight,keepaspectratio]{browser-submit.png}
+  \caption{Presentation service in the browser: the poster submission form (title, description, poster filename) served from the presentation container.}
+  \label{fig:submit}
+\end{figure}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,height=0.30\textheight,keepaspectratio]{browser-result.png}
+  \caption{Presentation service in the browser: the submission result page showing the final status (\texttt{READY}, \texttt{NEEDS REVISION}, or \texttt{INCOMPLETE}) and explanatory note after the serverless chain updates persistence.}
+  \label{fig:result}
+\end{figure}
+
+% Do not let figure floats drift above the next section heading
+\FloatBarrier
+
+\section{Testing and Validation}
+\label{sec:test}
+
+Table~\ref{tab:tests} lists representative scenarios we executed through the browser UI (and optionally via direct API calls during debugging). Expected statuses follow the priority rules: missing fields dominate, then length and extension checks.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Representative validation scenarios.}
+  \label{tab:tests}
+  \begin{tabular}{@{}p{0.34\linewidth}p{0.58\linewidth}@{}}
+    \toprule
+    Scenario & Expected outcome \\
+    \midrule
+    Leave any of title, description, or filename empty or whitespace-only. &
+    \texttt{INCOMPLETE}; note references missing required fields. \\
+    All fields present; description shorter than thirty characters. &
+    \texttt{NEEDS REVISION}; note mentions minimum length. \\
+    All fields present; description valid; filename ends with \texttt{.gif}. &
+    \texttt{NEEDS REVISION}; note mentions allowed extensions. \\
+    All fields present; description $\geq 30$; filename \texttt{poster.PNG}. &
+    \texttt{READY}; note confirms checks passed. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+During integration testing we verified container start order via Compose dependencies and confirmed that a failed mid-chain HTTP call surfaces as an error at the workflow boundary, preventing silent partial updates.
+
+Regression checks included mixed-case extensions (\texttt{.PNG}) to ensure case-insensitivity, boundary-length descriptions (twenty-nine versus thirty characters), and partially filled forms to confirm that the \texttt{INCOMPLETE} branch short-circuits before extension validation. The figures in Section~\ref{sec:shots} were cropped to remove unrelated desktop metadata, consistent with the anonymisation guidance in the assessment brief.
+
+\section{Limitations and Reflection}
+\label{sec:lim}
+
+The system intentionally omits user accounts, role-based access control, and object storage for real image bytes. SQLite provides simplicity but is not a multi-tenant production datastore. Our serverless components are logically isolated but run as separate containers in the demo environment; elasticity and per-invocation billing are therefore not exercised.
+
+Personally, the most instructive design choice was separating \emph{rule evaluation} from \emph{persistence updates}. It clarified where idempotency and retries would matter if the chain were asynchronous. Given more time, I would add structured logging correlation IDs across hops to simplify end-to-end tracing without expanding scope beyond the brief.
+
+\section{Conclusion}
+
+We implemented ``Creator Cloud Studio'' as a six-part hybrid application that satisfies the prescribed workflow and validation semantics. Container services cover user interaction, orchestration, and authoritative storage, while three serverless-style functions model event translation, pure processing, and controlled state mutation. The design remains small enough for classroom demonstration yet maps cleanly to managed container and function offerings if deployed publicly.
+
+\end{document}

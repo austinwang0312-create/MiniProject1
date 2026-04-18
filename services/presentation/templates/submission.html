@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Submission {{ rec.id }}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    code { word-break: break-all; }
+    .status { font-weight: 700; margin-top: 0.5rem; }
+    .pending { color: #a60; }
+    .ready { color: #0a7; }
+    .rev { color: #06c; }
+    .inc { color: #c33; }
+    a { display: inline-block; margin-top: 1rem; }
+  </style>
+  <script>
+    const terminal = ["READY", "NEEDS REVISION", "INCOMPLETE"];
+    function maybeReload() {
+      const s = "{{ rec.status }}";
+      if (!terminal.includes(s)) setTimeout(() => location.reload(), 900);
+    }
+    window.addEventListener("load", maybeReload);
+  </script>
+</head>
+<body>
+  <h1>Submission result</h1>
+  <p><strong>ID:</strong> <code>{{ rec.id }}</code></p>
+  <p><strong>Title:</strong> {{ rec.title or "—" }}</p>
+  <p><strong>Description:</strong> {{ rec.description or "—" }}</p>
+  <p><strong>Poster filename:</strong> {{ rec.poster_filename or "—" }}</p>
+  <p class="status
+    {% if rec.status == 'PENDING' %} pending
+    {% elif rec.status == 'READY' %} ready
+    {% elif rec.status == 'NEEDS REVISION' %} rev
+    {% elif rec.status == 'INCOMPLETE' %} inc
+    {% endif %}">Status: {{ rec.status }}</p>
+  {% if rec.note %}
+    <p><strong>Note:</strong> {{ rec.note }}</p>
+  {% elif rec.status == 'PENDING' %}
+    <p>Background processing is running; this page will refresh automatically.</p>
+  {% endif %}
+  <p><small>Updated: {{ rec.updated_at }}</small></p>
+  <a href="/">New submission</a>
+</body>
+</html>

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Creator Cloud Studio — Poster Submission</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    h1 { font-size: 1.35rem; }
+    label { display: block; margin-top: 0.85rem; font-weight: 600; }
+    input, textarea { width: 100%; padding: 0.5rem; margin-top: 0.25rem; box-sizing: border-box; }
+    button { margin-top: 1.1rem; padding: 0.55rem 1rem; cursor: pointer; }
+    .hint { font-size: 0.9rem; opacity: 0.85; margin-top: 0.2rem; }
+  </style>
+</head>
+<body>
+  <h1>Event poster submission</h1>
+  <p>Enter a title, a short description (at least 30 characters when complete), and a poster image filename (e.g. <code>poster.png</code>).</p>
+  <form method="post" action="/submit">
+    <label for="title">Title</label>
+    <input id="title" name="title" type="text" autocomplete="off" />
+    <label for="description">Description</label>
+    <textarea id="description" name="description" rows="5" autocomplete="off"></textarea>
+    <div class="hint">Background check requires at least 30 characters when all required fields are present.</div>
+    <label for="poster_filename">Poster image filename</label>
+    <input id="poster_filename" name="poster_filename" type="text" placeholder="e.g. club-night.jpg" autocomplete="off" />
+    <div class="hint">Must end with <code>.jpg</code>, <code>.jpeg</code>, or <code>.png</code> (case-insensitive).</div>
+    <button type="submit">Submit</button>
+  </form>
+</body>
+</html>

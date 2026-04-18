@@ -1,0 +1,59 @@
+services:
+  data:
+    build: ./services/data
+    volumes:
+      - data_volume:/data
+    expose:
+      - "8000"
+
+  fn-submission-event:
+    build: ./functions/submission_event
+    environment:
+      PROCESSING_FN_URL: http://fn-processing:8080
+    expose:
+      - "8080"
+
+  fn-processing:
+    build: ./functions/processing
+    environment:
+      DATA_SERVICE_URL: http://data:8000
+      RESULT_UPDATE_FN_URL: http://fn-result-update:8080
+    expose:
+      - "8080"
+    depends_on:
+      - data
+      - fn-result-update
+
+  fn-result-update:
+    build: ./functions/result_update
+    environment:
+      DATA_SERVICE_URL: http://data:8000
+    expose:
+      - "8080"
+    depends_on:
+      - data
+
+  workflow:
+    build: ./services/workflow
+    environment:
+      DATA_SERVICE_URL: http://data:8000
+      SUBMISSION_EVENT_FN_URL: http://fn-submission-event:8080
+    expose:
+      - "8000"
+    depends_on:
+      - data
+      - fn-submission-event
+
+  presentation:
+    build: ./services/presentation
+    ports:
+      - "8080:8000"
+    environment:
+      WORKFLOW_SERVICE_URL: http://workflow:8000
+      DATA_SERVICE_URL: http://data:8000
+    depends_on:
+      - workflow
+      - data
+
+volumes:
+  data_volume:
